@@ -379,6 +379,7 @@ if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="prima
 
             eslesen_ornek_df = pd.DataFrame([
                 {
+                    "Maç Tarihi": "24.12.2026 20:00",
                     "Lig": "Türkiye Süper Lig", 
                     "Maç": "Galatasaray - Fenerbahçe", 
                     f"Oran ({secilen_bahisci_fs})": ornek_oran, 
@@ -387,6 +388,7 @@ if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="prima
                     "Önerilen Sonuç": "MS 1"
                 },
                 {
+                    "Maç Tarihi": "25.12.2026 19:00",
                     "Lig": "İngiltere Premier League", 
                     "Maç": "Arsenal - Chelsea", 
                     f"Oran ({secilen_bahisci_fs})": "1.85 - 3.60 - 4.10", 
