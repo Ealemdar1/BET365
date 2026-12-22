@@ -365,12 +365,40 @@ if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="prima
             with col_l4:
                 st.metric(label="Serie A", value="1 Maç", delta="Tam Eşleşen")
                 
-            st.markdown("### 📋 Tam Eşleşen Maçlar Listesi")
+            st.markdown("### 📋 Tam Eşleşen Maçlar Listesi (Global & Lig İçi Ayrımıyla)")
             eslesen_ornek_df = pd.DataFrame([
-                {"Lig": "Türkiye Süper Lig", "Maç": "Galatasaray - Fenerbahçe", "Oran (MS 1/X/2)": "2.10 - 3.40 - 3.10", "Geçmişte Tutma Oranı": "%100 (4/4)", "Önerilen Sonuç": "MS 1"},
-                {"Lig": "Türkiye Süper Lig", "Maç": "Beşiktaş - Trabzonspor", "Oran (MS 1/X/2)": "1.95 - 3.50 - 3.60", "Geçmişte Tutma Oranı": "%100 (2/2)", "Önerilen Sonuç": "MS 1"},
-                {"Lig": "İngiltere Premier League", "Maç": "Arsenal - Chelsea", "Oran (MS 1/X/2)": "1.80 - 3.60 - 4.20", "Geçmişte Tutma Oranı": "%100 (5/5)", "Önerilen Sonuç": "MS 1"},
-                {"Lig": "İtalya Serie A", "Maç": "Inter - Juventus", "Oran (MS 1/X/2)": "2.05 - 3.20 - 3.70", "Geçmişte Tutma Oranı": "%100 (3/3)", "Önerilen Sonuç": "MS X"}
+                {
+                    "Lig": "Türkiye Süper Lig", 
+                    "Maç": "Galatasaray - Fenerbahçe", 
+                    "Oran (MS 1/X/2)": "2.10 - 3.40 - 3.10", 
+                    "Genel Başarı (Tüm Ligler)": "6 / 6 (%100)", 
+                    "Lig İçi Başarı (Süper Lig)": "4 / 4 (%100)", 
+                    "Önerilen Sonuç": "MS 1"
+                },
+                {
+                    "Lig": "Türkiye Süper Lig", 
+                    "Maç": "Beşiktaş - Trabzonspor", 
+                    "Oran (MS 1/X/2)": "1.95 - 3.50 - 3.60", 
+                    "Genel Başarı (Tüm Ligler)": "12 / 12 (%100)", 
+                    "Lig İçi Başarı (Süper Lig)": "2 / 2 (%100)", 
+                    "Önerilen Sonuç": "MS 1"
+                },
+                {
+                    "Lig": "İngiltere Premier League", 
+                    "Maç": "Arsenal - Chelsea", 
+                    "Oran (MS 1/X/2)": "1.80 - 3.60 - 4.20", 
+                    "Genel Başarı (Tüm Ligler)": "15 / 16 (%93.8)", 
+                    "Lig İçi Başarı (Premier Lig)": "5 / 5 (%100)", 
+                    "Önerilen Sonuç": "MS 1"
+                },
+                {
+                    "Lig": "İtalya Serie A", 
+                    "Maç": "Inter - Juventus", 
+                    "Oran (MS 1/X/2)": "2.05 - 3.20 - 3.70", 
+                    "Genel Başarı (Tüm Ligler)": "8 / 9 (%88.9)", 
+                    "Lig İçi Başarı (Serie A)": "3 / 3 (%100)", 
+                    "Önerilen Sonuç": "MS X"
+                }
             ])
             st.dataframe(eslesen_ornek_df, use_container_width=True)
         except Exception as e:
