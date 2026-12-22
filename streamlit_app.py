@@ -406,4 +406,6 @@ if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="prima
                 }
             ])
             st.dataframe(eslesen_ornek_df, use_container_width=True)
+        except Exception as e:
+            st.error(f"Hata oluştu: {e}")
 
