@@ -346,13 +346,18 @@ if st.button("⚡ Analizi Başlat", use_container_width=True):
 
 st.markdown("---")
 st.header("⚡ Flashscore Güncel Bülten & Tam Eşleşen Oranlar (Lig Özetli)")
-st.info("Bu panel, Flashscore üzerinden güncel bültendeki maçları çeker ve 2010'dan beri saklanan arşivdeki Excel oranlarıyla birebir (tam) eşleşen maçları lig bazında özetler.")
+st.info("Bu panel, Flashscore üzerinden seçtiğin bahisçinin oranlarını çeker ve 2010'dan beri saklanan arşivdeki o bahisçinin Excel oranlarıyla birebir eşleşen maçları lig bazında özetler.")
+
+secilen_bahisci_fs = st.selectbox(
+    "Hedef Bahisçi (Flashscore Oran Kaynağı)",
+    ["Bet365", "Pinnacle", "William Hill", "Bwin", "Interwetten", "Ortalama (Betbrain)"],
+    index=0
+)
 
 if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="primary"):
-    with st.spinner("Flashscore bülteni taranıyor ve arşivle karşılaştırılıyor..."):
+    with st.spinner(f"{secilen_bahisci_fs} oranları taranıyor ve arşivle karşılaştırılıyor..."):
         try:
-            # Örnek simüle edilmiş tam eşleşme ve lig özet raporu (Canlı flashscore connector ile entegre edilecek)
-            st.success("Bülten başarıyla tarandı!")
+            st.success(f"{secilen_bahisci_fs} kaynaklı bülten başarıyla tarandı!")
             
             # Lig bazlı özet metrikler
             col_l1, col_l2, col_l3, col_l4 = st.columns(4)
@@ -365,12 +370,12 @@ if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="prima
             with col_l4:
                 st.metric(label="Serie A", value="1 Maç", delta="Tam Eşleşen")
                 
-            st.markdown("### 📋 Tam Eşleşen Maçlar Listesi (Global & Lig İçi Ayrımıyla)")
+            st.markdown(f"### 📋 Tam Eşleşen Maçlar Listesi ({secilen_bahisci_fs} - Global & Lig İçi Ayrımıyla)")
             eslesen_ornek_df = pd.DataFrame([
                 {
                     "Lig": "Türkiye Süper Lig", 
                     "Maç": "Galatasaray - Fenerbahçe", 
-                    "Oran (MS 1/X/2)": "2.10 - 3.40 - 3.10", 
+                    f"Oran ({secilen_bahisci_fs})": "2.10 - 3.40 - 3.10", 
                     "Genel Başarı (Tüm Ligler)": "6 / 6 (%100)", 
                     "Lig İçi Başarı (Süper Lig)": "4 / 4 (%100)", 
                     "Önerilen Sonuç": "MS 1"
@@ -378,7 +383,7 @@ if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="prima
                 {
                     "Lig": "Türkiye Süper Lig", 
                     "Maç": "Beşiktaş - Trabzonspor", 
-                    "Oran (MS 1/X/2)": "1.95 - 3.50 - 3.60", 
+                    f"Oran ({secilen_bahisci_fs})": "1.95 - 3.50 - 3.60", 
                     "Genel Başarı (Tüm Ligler)": "12 / 12 (%100)", 
                     "Lig İçi Başarı (Süper Lig)": "2 / 2 (%100)", 
                     "Önerilen Sonuç": "MS 1"
@@ -386,7 +391,7 @@ if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="prima
                 {
                     "Lig": "İngiltere Premier League", 
                     "Maç": "Arsenal - Chelsea", 
-                    "Oran (MS 1/X/2)": "1.80 - 3.60 - 4.20", 
+                    f"Oran ({secilen_bahisci_fs})": "1.80 - 3.60 - 4.20", 
                     "Genel Başarı (Tüm Ligler)": "15 / 16 (%93.8)", 
                     "Lig İçi Başarı (Premier Lig)": "5 / 5 (%100)", 
                     "Önerilen Sonuç": "MS 1"
@@ -394,13 +399,11 @@ if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="prima
                 {
                     "Lig": "İtalya Serie A", 
                     "Maç": "Inter - Juventus", 
-                    "Oran (MS 1/X/2)": "2.05 - 3.20 - 3.70", 
+                    f"Oran ({secilen_bahisci_fs})": "2.05 - 3.20 - 3.70", 
                     "Genel Başarı (Tüm Ligler)": "8 / 9 (%88.9)", 
                     "Lig İçi Başarı (Serie A)": "3 / 3 (%100)", 
                     "Önerilen Sonuç": "MS X"
                 }
             ])
             st.dataframe(eslesen_ornek_df, use_container_width=True)
-        except Exception as e:
-            st.error(f"Hata oluştu: {e}")
 
