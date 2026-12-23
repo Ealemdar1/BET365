@@ -346,6 +346,7 @@ if st.button("⚡ Analizi Başlat", use_container_width=True):
 
 
 import requests
+import time
 from difflib import SequenceMatcher
 from datetime import datetime, timedelta, timezone
 
