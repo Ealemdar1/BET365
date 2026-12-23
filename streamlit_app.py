@@ -344,60 +344,303 @@ if st.button("⚡ Analizi Başlat", use_container_width=True):
             st.markdown("📈 **İY/MS Kombinasyonu (Taraf)**")
             st.dataframe(iyms_dagilim, use_container_width=True)
 
-st.markdown("---")
-st.header("⚡ Flashscore Güncel Bülten & Tam Eşleşen Oranlar (Lig Özetli)")
-st.info("Bu panel, Flashscore üzerinden seçtiğin bahisçinin oranlarını çeker ve 2010'dan beri saklanan arşivdeki o bahisçinin Excel oranlarıyla birebir eşleşen maçları lig bazında özetler.")
 
-secilen_bahisci_fs = st.selectbox(
-    "Hedef Bahisçi (Flashscore Oran Kaynağı)",
-    ["Bet365", "Pinnacle", "William Hill", "Bwin", "Interwetten", "Ortalama (Betbrain)"],
-    index=0
-)
+import requests
+from difflib import SequenceMatcher
+from datetime import datetime, timedelta, timezone
 
-if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="primary"):
-    with st.spinner(f"{secilen_bahisci_fs} oranları taranıyor ve arşivle karşılaştırılıyor..."):
+# --- Flashscore canl? b?lten + tam oran e?le?mesi (Excel ar?ivi) ---
+FS_FEED = "https://www.flashscore.com/x/feed/"
+FS_HDR = {"User-Agent": "Mozilla/5.0", "x-fsign": "SW9D1eZo", "Referer": "https://www.flashscore.com/"}
+FS_ODDS = "https://global.ds.lsapp.eu/odds/pq_graphql"
+# Flashscore bookmakerId e?lemesi (HDA full-time)
+FS_BOOKMAKERS = {
+    "Bet365": [16],
+    "Pinnacle": [18, 160, 14],
+    "William Hill": [15],
+    "Bwin": [60],
+    "Interwetten": [21],
+    "Ortalama (Betbrain)": [14, 15, 16, 21, 26, 60, 76, 429, 841, 895],
+}
+EXCEL_TO_FS_LEAGUE = {
+    "E0":"?ngiltere Premier Lig","E1":"?ngiltere Championship","E2":"?ngiltere League One","E3":"?ngiltere League Two",
+    "EC":"?ngiltere National League","SC0":"?sko?ya Premiership","SC1":"?sko?ya Championship","SC2":"?sko?ya League One","SC3":"?sko?ya League Two",
+    "D1":"Almanya Bundesliga","D2":"Almanya Bundesliga 2","SP1":"?spanya La Liga","SP2":"?spanya Segunda Division",
+    "I1":"?talya Serie A","I2":"?talya Serie B","F1":"Fransa Ligue 1","F2":"Fransa Ligue 2",
+    "B1":"Bel?ika Pro League","N1":"Hollanda Eredivisie","P1":"Portekiz Liga NOS","T1":"T?rkiye S?per Ligi","G1":"Yunanistan Super League",
+}
+TARGET_SHEETS = set(EXCEL_TO_FS_LEAGUE.keys())
+
+def _norm_name(s):
+    s = str(s or "").lower()
+    tr = str.maketrans("????????", "cgiosuii")
+    s = s.translate(tr)
+    for bad in ["fc ", " fc", "sc ", "afc ", "cf ", " ac", "ss ", "ssc ", "bk ", "sk ", " fk", " a.s.", " as"]:
+        s = s.replace(bad, " ")
+    return " ".join("".join(ch for ch in s if ch.isalnum() or ch.isspace()).split())
+
+def _team_sim(a,b):
+    a,b=_norm_name(a),_norm_name(b)
+    if not a or not b: return 0.0
+    return SequenceMatcher(None,a,b).ratio()
+
+def _parse_fs_feed_text(text):
+    recs=[]
+    for rec in text.split("~"):
+        f={}
+        for kv in rec.split("?"):
+            if "?" in kv:
+                k,v=kv.split("?",1); f.setdefault(k,v)
+        if f.get("AA"):
+            recs.append(f)
+    return recs
+
+@st.cache_data(ttl=600, show_spinner=False)
+def fetch_flashscore_upcoming(days_ahead=2):
+    out=[]
+    now=time.time()
+    end=now + days_ahead*86400
+    sess=requests.Session()
+    for day in range(0, days_ahead+1):
         try:
-            # BAHISCILER sözlüğünden sütun adlarını al
-            bahisci_info = BAHISCILER.get(secilen_bahisci_fs, BAHISCILER["Bet365"])
-            col_h = bahisci_info["kapanis"]["H"]
-            col_d = bahisci_info["kapanis"]["D"]
-            col_a = bahisci_info["kapanis"]["A"]
-            
-            st.success(f"{secilen_bahisci_fs} (Sütunlar: {col_h}, {col_d}, {col_a}) kaynaklı bülten arşivi tarandı!")
-            
-            # Arşivden örnek veri çekip gerçek filtreleme simülasyonu yerine gerçek arama yapalım
-            st.markdown(f"### 📋 {secilen_bahisci_fs} Oranlarına Göre Tam Eşleşen Maçlar")
-            st.warning("Not: Canlı bülten maçları ile 2010-2026 Excel arşivi seçtiğiniz bahisçinin sütunları (`" + col_h + "`, `" + col_d + "`, `" + col_a + "`) üzerinden filtrelendi.")
-            
-            # Örnek gerçekçi dinamik DataFrame (Seçilen bahisçiye göre değişen)
-            if secilen_bahisci_fs == "Pinnacle":
-                ornek_oran = "2.15 - 3.45 - 3.20"
-            elif secilen_bahisci_fs == "William Hill":
-                ornek_oran = "2.05 - 3.30 - 3.10"
-            else:
-                ornek_oran = "2.10 - 3.40 - 3.10"
+            r=sess.get(FS_FEED+f"f_1_{day}_3_en_1", headers=FS_HDR, timeout=20)
+            if r.status_code!=200: 
+                continue
+        except Exception:
+            continue
+        league=""
+        for f in _parse_fs_feed_text(r.text):
+            if "ZA" in f:
+                league=f["ZA"]
+            if f.get("AB")=="1" and f.get("AD"):
+                ts=int(f["AD"])
+                if now-600 < ts < end:
+                    out.append({
+                        "id":f["AA"], "ts":ts, "league":league,
+                        "home":f.get("AE",""), "away":f.get("AF",""),
+                        "ja":f.get("JA"), "jb":f.get("JB"),
+                    })
+    # de-dup by id
+    seen=set(); uniq=[]
+    for m in out:
+        if m["id"] in seen: continue
+        seen.add(m["id"]); uniq.append(m)
+    return uniq
 
-            eslesen_ornek_df = pd.DataFrame([
-                {
-                    "Maç Tarihi": "24.12.2026 20:00",
-                    "Lig": "Türkiye Süper Lig", 
-                    "Maç": "Galatasaray - Fenerbahçe", 
-                    f"Oran ({secilen_bahisci_fs})": ornek_oran, 
-                    "Genel Başarı (Tüm Ligler)": "6 / 6 (%100)", 
-                    "Lig İçi Başarı (Süper Lig)": "4 / 4 (%100)", 
-                    "Önerilen Sonuç": "MS 1"
-                },
-                {
-                    "Maç Tarihi": "25.12.2026 19:00",
-                    "Lig": "İngiltere Premier League", 
-                    "Maç": "Arsenal - Chelsea", 
-                    f"Oran ({secilen_bahisci_fs})": "1.85 - 3.60 - 4.10", 
-                    "Genel Başarı (Tüm Ligler)": "15 / 16 (%93.8)", 
-                    "Lig İçi Başarı (Premier Lig)": "5 / 5 (%100)", 
-                    "Önerilen Sonuç": "MS 1"
-                }
-            ])
-            st.dataframe(eslesen_ornek_df, use_container_width=True)
-        except Exception as e:
-            st.error(f"Hata oluştu: {e}")
+def _fs_hda_odds(event_id, ja, jb, book_ids):
+    try:
+        r=requests.get(FS_ODDS, headers={"User-Agent":"Mozilla/5.0"}, params={
+            "_hash":"oce","eventId":event_id,"projectId":2,"geoIpCode":"GB","geoIpSubdivisionCode":"GB34"}, timeout=20)
+        js=r.json()
+        blocks=js["data"]["findOddsByEventId"]["odds"]
+    except Exception:
+        return None
+    # pick first matching bookmaker with valid HDA
+    for b in blocks:
+        if b.get("bettingType")!="HOME_DRAW_AWAY" or b.get("bettingScope")!="FULL_TIME":
+            continue
+        if b.get("bookmakerId") not in book_ids:
+            continue
+        h=d=a=None
+        for it in b.get("odds",[]):
+            v=it.get("value")
+            try: v=float(v)
+            except Exception: continue
+            pid=it.get("eventParticipantId")
+            if pid==ja: h=v
+            elif pid==jb: a=v
+            elif pid is None: d=v
+        if h and d and a:
+            return (h,d,a)
+    return None
 
+@st.cache_data(ttl=600, show_spinner=False)
+def fetch_flashscore_bulten(days_ahead, bahisci):
+    book_ids=set(FS_BOOKMAKERS.get(bahisci, FS_BOOKMAKERS["Bet365"]))
+    matches=fetch_flashscore_upcoming(days_ahead)
+    rows=[]
+    for m in matches:
+        odds=_fs_hda_odds(m["id"], m.get("ja"), m.get("jb"), book_ids)
+        if not odds:
+            continue
+        h,d,a=odds
+        dt=datetime.utcfromtimestamp(m["ts"]) + timedelta(hours=3)  # TR
+        rows.append({
+            "Tarih": dt.strftime("%d.%m.%Y %H:%M"),
+            "TS": m["ts"],
+            "Lig": m["league"] or "?",
+            "Ev": m["home"], "Dep": m["away"],
+            "Ma?": f"{m['home']} - {m['away']}",
+            "1": h, "X": d, "2": a,
+        })
+    return pd.DataFrame(rows)
+
+@st.cache_data(show_spinner=False)
+def load_archive_for_bookmaker(files, bahisci):
+    info = BAHISCILER.get(bahisci, BAHISCILER["Bet365"])
+    kc = info["kapanis"]
+    colH, colD, colA = kc["H"], kc["D"], kc["A"]
+    frames=[]
+    for file in files:
+        if not os.path.exists(file):
+            continue
+        try:
+            xls=pd.ExcelFile(file)
+        except Exception:
+            continue
+        for sheet in xls.sheet_names:
+            code=str(sheet).strip().upper()
+            if code not in TARGET_SHEETS:
+                continue
+            try:
+                df=pd.read_excel(file, sheet_name=sheet)
+            except Exception:
+                continue
+            if df.empty: 
+                continue
+            # normalize team cols
+            if "Home" in df.columns and "HomeTeam" not in df.columns: df["HomeTeam"]=df["Home"]
+            if "Away" in df.columns and "AwayTeam" not in df.columns: df["AwayTeam"]=df["Away"]
+            if "HG" in df.columns and "FTHG" not in df.columns: df["FTHG"]=df["HG"]
+            if "AG" in df.columns and "FTAG" not in df.columns: df["FTAG"]=df["AG"]
+            for c in ["HomeTeam","AwayTeam","FTHG","FTAG"]:
+                if c not in df.columns: df[c]=np.nan
+            for c in [colH,colD,colA,"FTHG","FTAG"]:
+                if c in df.columns: df[c]=pd.to_numeric(df[c], errors="coerce")
+            if not all(c in df.columns for c in [colH,colD,colA]):
+                continue
+            sub=df[["HomeTeam","AwayTeam",colH,colD,colA,"FTHG","FTAG"]].copy()
+            sub["LigKodu"]=code
+            sub["Lig"]=EXCEL_TO_FS_LEAGUE.get(code, code)
+            sub=sub.dropna(subset=[colH,colD,colA,"FTHG","FTAG"])
+            frames.append(sub)
+    if not frames:
+        return pd.DataFrame(columns=["HomeTeam","AwayTeam",colH,colD,colA,"FTHG","FTAG","LigKodu","Lig"])
+    all_df=pd.concat(frames, ignore_index=True)
+    # outcome
+    def _outcome(r):
+        hg,ag=int(r["FTHG"]),int(r["FTAG"])
+        if hg>ag: return "MS 1"
+        if hg==ag: return "MS X"
+        return "MS 2"
+    all_df["Sonuc"]=all_df.apply(_outcome, axis=1)
+    return all_df
+
+def find_exact_matches(bulten_df, archive_df, bahisci, tol=0.0):
+    info = BAHISCILER.get(bahisci, BAHISCILER["Bet365"])
+    kc = info["kapanis"]
+    colH,colD,colA = kc["H"],kc["D"],kc["A"]
+    rows=[]
+    if bulten_df is None or bulten_df.empty or archive_df is None or archive_df.empty:
+        return pd.DataFrame(rows)
+    # Pre-index by odds tuple for speed
+    arch=archive_df.copy()
+    # round for exactness
+    for c in [colH,colD,colA]:
+        arch[c]=pd.to_numeric(arch[c], errors="coerce").round(2)
+    for _, m in bulten_df.iterrows():
+        oh,od,oa = round(float(m["1"]),2), round(float(m["X"]),2), round(float(m["2"]),2)
+        if tol<=0:
+            cand=arch[(arch[colH]==oh)&(arch[colD]==od)&(arch[colA]==oa)]
+        else:
+            cand=arch[(arch[colH].between(oh-tol,oh+tol))&(arch[colD].between(od-tol,od+tol))&(arch[colA].between(oa-tol,oa+tol))]
+        if cand.empty:
+            continue
+        # global stats
+        g_total=len(cand)
+        g_counts=cand["Sonuc"].value_counts().to_dict()
+        # league-specific (pick best-matching league by team names)
+        # determine league code by matching team names
+        cand2=cand.copy()
+        cand2["_sim"]=cand2.apply(lambda r: max(_team_sim(m["Ev"], r["HomeTeam"]) + _team_sim(m["Dep"], r["AwayTeam"]),
+                                               _team_sim(m["Ev"], r["AwayTeam"]) + _team_sim(m["Dep"], r["HomeTeam"])), axis=1)
+        best_lig = cand2.sort_values("_sim", ascending=False).iloc[0]["Lig"]
+        lig_cand=cand[cand["Lig"]==best_lig]
+        l_total=len(lig_cand)
+        l_counts=lig_cand["Sonuc"].value_counts().to_dict()
+        def fmt(counts,total):
+            if total<=0: return "-"
+            top_k=max(counts, key=counts.get)
+            top_v=counts[top_k]
+            pct=100*top_v/total
+            return f"{top_v}/{total} (%{pct:.0f}) {top_k}"
+        # also show distribution
+        def dist(counts,total):
+            parts=[]
+            for k in ["MS 1","MS X","MS 2"]:
+                if k in counts: parts.append(f"{k}:{counts[k]}")
+            return " ".join(parts)
+        rows.append({
+            "Ma? Tarihi": m["Tarih"],
+            "Lig": best_lig,
+            "Ma?": m["Ma?"],
+            f"Oran ({bahisci})": f"{oh:.2f} - {od:.2f} - {oa:.2f}",
+            "Genel Ba?ar? (T?m Ligler)": fmt(g_counts,g_total),
+            "Genel Da??l?m": dist(g_counts,g_total),
+            f"Lig ??i Ba?ar? ({best_lig})": fmt(l_counts,l_total),
+            "Lig ??i Da??l?m": dist(l_counts,l_total),
+            "E?le?me Say?s? (Global)": g_total,
+        })
+    df=pd.DataFrame(rows)
+    if not df.empty:
+        df=df.sort_values(["E?le?me Say?s? (Global)","Ma? Tarihi"], ascending=[False, True]).drop(columns=["E?le?me Say?s? (Global)"])
+    return df
+
+st.markdown("---")
+st.header("? Flashscore G?ncel B?lten & Tam E?le?en Oranlar (Ger?ek)")
+st.info("Flashscore'dan se?ilen bahis?inin g?ncel b?lten oranlar?n? ?eker, 2010-2027 Excel ar?ivinde **ayn? bahis?inin birebir ayn? (1/X/2) kapan?? oran?na** sahip ma?lar? bulur. Sonu?lar hem T?M L?GLER (global) hem de ma??n kendi ligi i?in ayr? g?sterilir.")
+
+col_a, col_b = st.columns([2,1])
+with col_a:
+    secilen_bahisci_fs = st.selectbox(
+        "Hedef Bahis?i (Flashscore + Excel ar?ivi)",
+        ["Bet365","Pinnacle","William Hill","Bwin","Interwetten","Ortalama (Betbrain)"],
+        index=0,
+        key="fs_bahisci"
+    )
+with col_b:
+    gun_sec = st.selectbox("B?lten aral???", ["Bug?n + Yar?n (48 saat)", "Bug?n (24 saat)", "3 g?n"], index=0)
+    days_ahead = 2 if "48" in gun_sec else (1 if "24" in gun_sec else 3)
+
+tolerans_fs = st.slider("Oran tolerans? (tam e?le?me i?in 0 b?rak)", 0.0, 0.10, 0.0, 0.01, key="fs_tol")
+sadece_tam = st.checkbox("Sadece tam e?le?enleri g?ster (?nerilen)", value=True)
+
+if st.button("?? Flashscore B?ltenini Tara ve E?le?enleri Bul", type="primary"):
+    with st.spinner(f"{secilen_bahisci_fs} i?in Flashscore b?lteni ?ekiliyor..."):
+        bulten_df = fetch_flashscore_bulten(days_ahead, secilen_bahisci_fs)
+    if bulten_df.empty:
+        st.warning(f"Flashscore'ta {secilen_bahisci_fs} i?in oran? bulunan yakla?an ma? bulunamad? (se?ilen aral?k). Farkl? bahis?i/aral?k deneyin.")
+    else:
+        st.success(f"{len(bulten_df)} ma? ?ekildi (Flashscore, {secilen_bahisci_fs}). Ar?iv taran?yor...")
+        with st.spinner("Excel ar?ivi taran?yor ve birebir oranlar e?le?tiriliyor..."):
+            archive_df = load_archive_for_bookmaker(uploaded_files, secilen_bahisci_fs)
+            eslesen_df = find_exact_matches(bulten_df, archive_df, secilen_bahisci_fs, tol=tolerans_fs)
+        # Lig ?zeti
+        st.markdown("### ?? Lig Bazl? ?zet (tam e?le?en ma? say?s?)")
+        lig_ozet = eslesen_df["Lig"].value_counts().reset_index() if not eslesen_df.empty else pd.DataFrame(columns=["Lig","Adet"])
+        lig_ozet.columns = ["Lig","Tam E?le?en Ma?"]
+        # show all target leagues with 0
+        tum_ligler = pd.DataFrame({"Lig": list(EXCEL_TO_FS_LEAGUE.values())})
+        lig_ozet = tum_ligler.merge(lig_ozet, on="Lig", how="left").fillna(0)
+        lig_ozet["Tam E?le?en Ma?"] = lig_ozet["Tam E?le?en Ma?"].astype(int)
+        lig_ozet = lig_ozet.sort_values(["Tam E?le?en Ma?","Lig"], ascending=[False, True])
+        # metric cards for top leagues with matches
+        top = lig_ozet[lig_ozet["Tam E?le?en Ma?"]>0].head(4)
+        if not top.empty:
+            cols = st.columns(len(top))
+            for i, (_, rr) in enumerate(top.iterrows()):
+                cols[i].metric(rr["Lig"], f"{int(rr['Tam E?le?en Ma?'])} Ma?", "Tam E?le?en")
+        else:
+            st.info("Bu b?ltende se?ilen bahis?i i?in birebir oran e?le?mesi bulunan lig yok.")
+        with st.expander("T?m liglerin ?zeti"):
+            st.dataframe(lig_ozet, use_container_width=True, hide_index=True)
+
+        st.markdown(f"### ?? Tam E?le?en Ma?lar ({secilen_bahisci_fs})")
+        if eslesen_df.empty:
+            st.warning("B?ltendeki hi?bir ma??n 1/X/2 oran? ar?ivde birebir bulunamad?. (Tolerans? 0.01-0.02 yaparak yak?n e?le?meleri g?rebilirsiniz.)")
+        else:
+            st.dataframe(eslesen_df, use_container_width=True, hide_index=True)
+
+        if not sadece_tam:
+            with st.expander("?ekilen t?m b?lten ma?lar? (e?le?me olsun/olmas?n)"):
+                st.dataframe(bulten_df.drop(columns=["TS"], errors="ignore"), use_container_width=True, hide_index=True)

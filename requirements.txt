@@ -5,3 +5,4 @@ numpy
 fpdf
 google-genai
 plotly
+requests
