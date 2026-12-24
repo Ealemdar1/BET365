@@ -470,15 +470,8 @@ def fetch_flashscore_upcoming(days_ahead=2):
     now = time.time()
     end = now + days_ahead * 86400
     sess = requests.Session()
-    # 1) Global gün feed'i
-    for day in range(0, days_ahead + 1):
-        try:
-            r = sess.get(FS_FEED + f"f_1_{day}_3_en_1", headers=FS_HDR, timeout=20)
-            if r.status_code == 200:
-                out.extend(_collect_upcoming_from_text(r.text, now, end))
-        except Exception:
-            continue
-    # 2) Hedef liglerin fixtures sayfaları (global feed'de kaçan maçlar için)
+    # Yalnızca Excel'deki 22 hedef ligin fixtures sayfaları: lig adı kesin doğru,
+    # global gün feed'indeki ZA başlığı sızıntısı (kupa/hazırlık maçlarının yanlış ligle etiketlenmesi) önlenir.
     for code, path in SHEET_TO_FS_PATH.items():
         try:
             rr = sess.get(f"https://www.flashscore.com/football/{path}/fixtures/",
@@ -487,7 +480,7 @@ def fetch_flashscore_upcoming(days_ahead=2):
                 continue
             blocks = re.findall(r'data:\s*`(.*?)`', rr.text, re.S)
             for block in blocks:
-                if (_FS_SEP + "AA" + _FS_KV) not in block:
+                if ("AA" + _FS_KV) not in block:
                     continue
                 out.extend(_collect_upcoming_from_text(block, now, end, EXCEL_TO_FS_LEAGUE.get(code, "")))
         except Exception:
@@ -641,12 +634,7 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
             continue
         lig = m.get("Lig") or ""
         if lig not in EXCEL_TO_FS_LEAGUE.values():
-            # yakın takım adlarına göre lig tahmini
-            cand2 = cand.copy()
-            cand2["_sim"] = cand2.apply(
-                lambda r: max(_team_sim(m["Ev"], r["HomeTeam"]) + _team_sim(m["Dep"], r["AwayTeam"]),
-                              _team_sim(m["Ev"], r["AwayTeam"]) + _team_sim(m["Dep"], r["HomeTeam"])), axis=1)
-            lig = cand2.sort_values("_sim", ascending=False).iloc[0]["Lig"]
+            continue  # hedef ligler dışındaki maçlar analiz edilmez
         lig_cand = cand[cand["Lig"] == lig]
         lg_total = len(lig_cand)
         lg_counts = lig_cand["Sonuc"].value_counts().to_dict()
