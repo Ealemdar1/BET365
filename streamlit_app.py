@@ -501,7 +501,11 @@ def fetch_flashscore_upcoming(days_ahead=2, scope="target"):
         seen.add(m["id"]); uniq.append(m)
     return uniq
 
+FS_BOOK_NAMES = {16: "Bet365", 15: "William Hill", 60: "Bwin", 21: "Interwetten"}
+_FS_BOOK_PRIORITY = [16, 15, 60, 21, 14, 26, 76, 429, 841, 895]
+
 def _fs_hda_odds(event_id, ja, jb, book_ids):
+    """book_ids=None ise ilk mevcut bahisçiyi döndürür: (h, d, a, bookmakerId)."""
     try:
         r = requests.get(FS_ODDS, headers={"User-Agent": "Mozilla/5.0"}, params={
             "_hash": "oce", "eventId": event_id, "projectId": 2,
@@ -510,11 +514,14 @@ def _fs_hda_odds(event_id, ja, jb, book_ids):
         blocks = js["data"]["findOddsByEventId"]["odds"]
     except Exception:
         return None
-    for b in blocks:
-        if b.get("bettingType") != "HOME_DRAW_AWAY" or b.get("bettingScope") != "FULL_TIME":
-            continue
-        if b.get("bookmakerId") not in book_ids:
-            continue
+    cand_blocks = [b for b in blocks
+                   if b.get("bettingType") == "HOME_DRAW_AWAY"
+                   and b.get("bettingScope") == "FULL_TIME"
+                   and (book_ids is None or b.get("bookmakerId") in book_ids)]
+    if book_ids is None:
+        cand_blocks.sort(key=lambda b: (_FS_BOOK_PRIORITY.index(b.get("bookmakerId"))
+                                        if b.get("bookmakerId") in _FS_BOOK_PRIORITY else 99))
+    for b in cand_blocks:
         h = d = a = None
         for it in b.get("odds", []):
             v = it.get("value")
@@ -530,18 +537,18 @@ def _fs_hda_odds(event_id, ja, jb, book_ids):
             elif pid is None:
                 d = v
         if h and d and a:
-            return (h, d, a)
+            return (h, d, a, b.get("bookmakerId"))
     return None
 
 @st.cache_data(ttl=600, show_spinner=False)
 def fetch_flashscore_bulten(days_ahead, bahisci, scope="target"):
-    book_ids = set(FS_BOOKMAKERS.get(bahisci, FS_BOOKMAKERS["Bet365"]))
+    book_ids = None if bahisci == "Tümü" else set(FS_BOOKMAKERS.get(bahisci, FS_BOOKMAKERS["Bet365"]))
     matches = fetch_flashscore_upcoming(days_ahead, scope)
     def worker(m):
         odds = _fs_hda_odds(m["id"], m.get("ja"), m.get("jb"), book_ids)
         if not odds:
             return None
-        h, d, a = odds
+        h, d, a, bid = odds
         dt = datetime.fromtimestamp(m["ts"], timezone(timedelta(hours=3)))
         return {
             "Tarih": dt.strftime("%d.%m.%Y %H:%M"),
@@ -550,6 +557,7 @@ def fetch_flashscore_bulten(days_ahead, bahisci, scope="target"):
             "Ev": m.get("home", ""), "Dep": m.get("away", ""),
             "Maç": f"{m.get('home', '')} - {m.get('away', '')}",
             "1": h, "X": d, "2": a,
+            "Bahisçi": FS_BOOK_NAMES.get(bid, f"FS #{bid}"),
         }
     with ThreadPoolExecutor(10) as ex:
         rows = [x for x in ex.map(worker, matches) if x]
@@ -557,9 +565,15 @@ def fetch_flashscore_bulten(days_ahead, bahisci, scope="target"):
 
 @st.cache_data(show_spinner=False)
 def load_archive_for_bookmaker(files, bahisci):
-    info = BAHISCILER.get(bahisci, BAHISCILER["Bet365"])
-    kc = info["kapanis"]
-    colH, colD, colA = kc["H"], kc["D"], kc["A"]
+    """Tümü seçilirse tüm bahisçilerin kapanış oranlarını uzun formatta (H/D/A + Bahisci) döndürür."""
+    all_books = (bahisci == "Tümü")
+    if all_books:
+        book_cols = [(name, info["kapanis"]) for name, info in BAHISCILER.items()]
+    else:
+        info = BAHISCILER.get(bahisci, BAHISCILER["Bet365"])
+        kc = info["kapanis"]
+        book_cols = [(bahisci, kc)]
+        colH, colD, colA = kc["H"], kc["D"], kc["A"]
     frames = []
     for file in files:
         if not os.path.exists(file):
@@ -589,18 +603,26 @@ def load_archive_for_bookmaker(files, bahisci):
             for c in ["HomeTeam", "AwayTeam", "FTHG", "FTAG"]:
                 if c not in df.columns:
                     df[c] = np.nan
-            for c in [colH, colD, colA, "FTHG", "FTAG"]:
-                if c in df.columns:
-                    df[c] = pd.to_numeric(df[c], errors="coerce")
-            if not all(c in df.columns for c in [colH, colD, colA]):
-                continue
-            sub = df[["HomeTeam", "AwayTeam", colH, colD, colA, "FTHG", "FTAG"]].copy()
-            sub["LigKodu"] = code
-            sub["Lig"] = EXCEL_TO_FS_LEAGUE.get(code, code)
-            sub = sub.dropna(subset=[colH, colD, colA, "FTHG", "FTAG"])
-            frames.append(sub)
+            for c in ["FTHG", "FTAG"]:
+                df[c] = pd.to_numeric(df[c], errors="coerce")
+            for bname, kc in book_cols:
+                ch, cd, ca = kc["H"], kc["D"], kc["A"]
+                if not all(c in df.columns for c in [ch, cd, ca]):
+                    continue
+                sub = pd.DataFrame({
+                    "HomeTeam": df["HomeTeam"], "AwayTeam": df["AwayTeam"],
+                    "H": pd.to_numeric(df[ch], errors="coerce"),
+                    "D": pd.to_numeric(df[cd], errors="coerce"),
+                    "A": pd.to_numeric(df[ca], errors="coerce"),
+                    "FTHG": df["FTHG"], "FTAG": df["FTAG"],
+                })
+                sub["Bahisci"] = bname
+                sub["LigKodu"] = code
+                sub["Lig"] = EXCEL_TO_FS_LEAGUE.get(code, code)
+                sub = sub.dropna(subset=["H", "D", "A", "FTHG", "FTAG"])
+                frames.append(sub)
     if not frames:
-        return pd.DataFrame(columns=["HomeTeam", "AwayTeam", colH, colD, colA, "FTHG", "FTAG", "LigKodu", "Lig", "Sonuc"])
+        return pd.DataFrame(columns=["HomeTeam", "AwayTeam", "H", "D", "A", "FTHG", "FTAG", "LigKodu", "Lig", "Bahisci", "Sonuc"])
     all_df = pd.concat(frames, ignore_index=True)
     def _outcome(r):
         hg, ag = int(r["FTHG"]), int(r["FTAG"])
@@ -624,9 +646,7 @@ def _dist_stats(counts):
     return " ".join(f"{k}:{counts[k]}" for k in ["MS 1", "MS X", "MS 2"] if k in counts)
 
 def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_near_tol=0.08, scope="target"):
-    info = BAHISCILER.get(bahisci, BAHISCILER["Bet365"])
-    kc = info["kapanis"]
-    colH, colD, colA = kc["H"], kc["D"], kc["A"]
+    colH, colD, colA = "H", "D", "A"
     arch = archive_df.copy()
     for c in [colH, colD, colA]:
         arch[c] = pd.to_numeric(arch[c], errors="coerce").round(2)
@@ -661,7 +681,7 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
         max_diff = round(max(float((cand[colH] - oh).abs().max()),
                              float((cand[colD] - od).abs().max()),
                              float((cand[colA] - oa).abs().max())), 2)
-        rows.append({
+        row = {
             "Maç Tarihi": m["Tarih"],
             "Lig": lig,
             "Maç": m["Maç"],
@@ -673,7 +693,11 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
             "Lig İçi Başarı": (_fmt_stats(lg_counts, lg_total) + lg_suffix) if lg_total > 0 else "-",
             "Lig İçi Dağılım": _dist_stats(lg_counts),
             "Eşleşme Sayısı (Global)": len(cand),
-        })
+        }
+        if bahisci == "Tümü":
+            row["Flashscore Bahisçi"] = m.get("Bahisçi", "")
+            row["Arşiv Bahisçi"] = ", ".join(sorted(set(cand["Bahisci"].dropna().tolist()))) if "Bahisci" in cand.columns else ""
+        rows.append(row)
     return rows
 
 def find_exact_matches(bulten_df, archive_df, bahisci, tol=0.0, near_tol=0.08, scope="target"):
@@ -699,7 +723,7 @@ col_a, col_b = st.columns([2, 1])
 with col_a:
     secilen_bahisci_fs = st.selectbox(
         "Hedef Bahisçi (Flashscore + Excel arşivi)",
-        ["Bet365", "Pinnacle", "William Hill", "Bwin", "Interwetten", "Ortalama (Betbrain)"],
+        ["Tümü", "Bet365", "Pinnacle", "William Hill", "Bwin", "Interwetten", "Ortalama (Betbrain)"],
         index=0,
         key="fs_bahisci"
     )
@@ -713,6 +737,8 @@ kapsam = st.radio(
     index=0, horizontal=True, key="fs_kapsam"
 )
 scope = "global" if "Global" in kapsam else "target"
+if secilen_bahisci_fs == "Tümü":
+    st.caption("Tümü modu: Flashscore'da o maç için oranı bulunan ilk bahisçi kullanılır (Bet365 yoksa diğerleri); arşivde **tüm bahisçilerin** kapanış oranları taranır. Hangi bahisçi olduğu tabloda yazılır.")
 if scope == "global":
     st.caption("Global mod: Flashscore'daki tüm lig/kupa maçları taranır; oran eşleşmesi yine Excel arşivindeki 22 ligin geçmiş oranlarıyla yapılır. Arşivde karşılığı olmayan liglerde 'Lig İçi Başarı' `-` gösterilir.")
 
