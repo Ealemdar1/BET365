@@ -631,6 +631,7 @@ def load_archive_for_bookmaker(files, bahisci):
             return "MS X"
         return "MS 2"
     all_df["Sonuc"] = all_df.apply(_outcome, axis=1)
+    all_df["Skor"] = all_df["FTHG"].astype(int).astype(str) + "-" + all_df["FTAG"].astype(int).astype(str)
     return all_df
 
 def _fmt_stats(counts, total):
@@ -671,6 +672,7 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
         lig_cand = cand[cand["Lig"] == lig]
         lg_total = len(lig_cand)
         lg_counts = lig_cand["Sonuc"].value_counts().to_dict()
+        lg_rows = lig_cand
         lg_suffix = ""
         if lg_total == 0 and league_near_tol > 0:
             lig_pool = arch[arch["Lig"] == lig]
@@ -680,7 +682,14 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
             if not lig_near.empty:
                 lg_total = len(lig_near)
                 lg_counts = lig_near["Sonuc"].value_counts().to_dict()
+                lg_rows = lig_near
                 lg_suffix = " (yakın)"
+        if not lg_rows.empty and "Skor" in lg_rows.columns:
+            skor_counts = lg_rows["Skor"].value_counts()
+            top_skor = skor_counts.index[0]
+            top_skor_str = f"{top_skor} ({int(skor_counts.iloc[0])}x)"
+        else:
+            top_skor_str = "-"
         g_counts = cand["Sonuc"].value_counts().to_dict()
         max_diff = round(max(float((cand[colH] - oh).abs().max()),
                              float((cand[colD] - od).abs().max()),
@@ -696,6 +705,7 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
             "Genel Dağılım": _dist_stats(g_counts),
             "Lig İçi Başarı": (_fmt_stats(lg_counts, lg_total) + lg_suffix) if lg_total > 0 else "-",
             "Lig İçi Dağılım": _dist_stats(lg_counts),
+            "Lig İçi En Sık Skor": top_skor_str,
             "Eşleşme Sayısı (Global)": len(cand),
         }
         if bahisci == "Tümü":
