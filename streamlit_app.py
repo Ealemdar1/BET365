@@ -349,6 +349,7 @@ import requests
 import requests
 import time
 import re
+from difflib import SequenceMatcher
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -417,6 +418,20 @@ def _map_fs_league(name):
     key = str(name or "").strip().upper()
     return FS_ZA_TO_TR.get(key, str(name or ""))
 
+def _norm_name(s):
+    s = str(s or "").lower()
+    tr = str.maketrans("çğıöşüİı", "cgiosuii")
+    s = s.translate(tr)
+    for bad in ["fc ", " fc", "sc ", "afc ", "cf ", " ac", "ss ", "ssc ", "bk ", "sk ", " fk", " a.s.", " as"]:
+        s = s.replace(bad, " ")
+    return " ".join("".join(ch for ch in s if ch.isalnum() or ch.isspace()).split())
+
+def _team_sim(a, b):
+    a, b = _norm_name(a), _norm_name(b)
+    if not a or not b:
+        return 0.0
+    return SequenceMatcher(None, a, b).ratio()
+
 def _parse_fs_feed_text(text):
     recs = []
     for rec in text.split("~"):
@@ -455,17 +470,16 @@ def fetch_flashscore_upcoming(days_ahead=2, scope="target"):
     now = time.time()
     end = now + days_ahead * 86400
     sess = requests.Session()
-    if scope == "global":
-        # Lig farketmeksizin tüm Flashscore futbol maçları (global gün feed'i)
-        for day in range(0, days_ahead + 1):
-            try:
-                r = sess.get(FS_FEED + f"f_1_{day}_3_en_1", headers=FS_HDR, timeout=20)
-                if r.status_code == 200:
-                    out.extend(_collect_upcoming_from_text(r.text, now, end))
-            except Exception:
-                continue
-    else:
-        # Yalnızca Excel'deki 22 hedef ligin fixtures sayfaları: lig adı kesin doğru
+    # 1) Global gün feed'i (eski davranış: tüm lig/kupa maçları buradan gelir)
+    for day in range(0, days_ahead + 1):
+        try:
+            r = sess.get(FS_FEED + f"f_1_{day}_3_en_1", headers=FS_HDR, timeout=20)
+            if r.status_code == 200:
+                out.extend(_collect_upcoming_from_text(r.text, now, end))
+        except Exception:
+            continue
+    # 2) Hedef liglerin fixtures sayfaları (global feed'de kaçan maçlar için)
+    if scope == "target":
         for code, path in SHEET_TO_FS_PATH.items():
             try:
                 rr = sess.get(f"https://www.flashscore.com/football/{path}/fixtures/",
@@ -647,8 +661,13 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
         if cand.empty:
             continue
         lig = m.get("Lig") or ""
-        if scope != "global" and lig not in EXCEL_TO_FS_LEAGUE.values():
-            continue  # hedef ligler dışındaki maçlar analiz edilmez
+        if lig not in EXCEL_TO_FS_LEAGUE.values():
+            # eski davranış: yakın takım adlarına göre eşleşen satırın ligini tahmin et
+            cand2 = cand.copy()
+            cand2["_sim"] = cand2.apply(
+                lambda r: max(_team_sim(m["Ev"], r["HomeTeam"]) + _team_sim(m["Dep"], r["AwayTeam"]),
+                              _team_sim(m["Ev"], r["AwayTeam"]) + _team_sim(m["Dep"], r["HomeTeam"])), axis=1)
+            lig = cand2.sort_values("_sim", ascending=False).iloc[0]["Lig"]
         lig_cand = cand[cand["Lig"] == lig]
         lg_total = len(lig_cand)
         lg_counts = lig_cand["Sonuc"].value_counts().to_dict()
@@ -725,7 +744,7 @@ scope = "global" if "Global" in kapsam else "target"
 if secilen_bahisci_fs == "Tümü":
     st.caption("Tümü modu: Flashscore'da o maç için oranı bulunan ilk bahisçi kullanılır (Bet365 yoksa diğerleri); arşivde **tüm bahisçilerin** kapanış oranları taranır. Hangi bahisçi olduğu tabloda yazılır.")
 if scope == "global":
-    st.caption("Global mod: Flashscore'daki tüm lig/kupa maçları taranır; oran eşleşmesi yine Excel arşivindeki 22 ligin geçmiş oranlarıyla yapılır. Arşivde karşılığı olmayan liglerde 'Lig İçi Başarı' `-` gösterilir.")
+    st.caption("Global mod: Flashscore'daki tüm lig/kupa maçları taranır; oran eşleşmesi Excel arşivindeki geçmiş oranlarla yapılır. Arşiv lig listesinde olmayan maçlarda lig, eşleşen satıra göre tahmin edilir (eski davranış).")
 
 tolerans_fs = st.slider("Oran toleransı (tam eşleşme için 0 bırak)", 0.0, 0.10, 0.0, 0.01, key="fs_tol")
 near_tol_fs = st.slider("Tam eşleşme yoksa yakın eşleşme toleransı", 0.0, 0.25, 0.12, 0.01, key="fs_near_tol")
