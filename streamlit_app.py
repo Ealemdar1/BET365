@@ -350,7 +350,6 @@ import requests
 import time
 import re
 from concurrent.futures import ThreadPoolExecutor
-from difflib import SequenceMatcher
 from datetime import datetime, timedelta, timezone
 
 # --- Flashscore canlı bülten + tam oran eşleşmesi (Excel arşivi) ---
@@ -417,20 +416,6 @@ _FS_KV = chr(247)    # ÷
 def _map_fs_league(name):
     key = str(name or "").strip().upper()
     return FS_ZA_TO_TR.get(key, str(name or ""))
-
-def _norm_name(s):
-    s = str(s or "").lower()
-    tr = str.maketrans("çğıöşüİı", "cgiosuii")
-    s = s.translate(tr)
-    for bad in ["fc ", " fc", "sc ", "afc ", "cf ", " ac", "ss ", "ssc ", "bk ", "sk ", " fk", " a.s.", " as"]:
-        s = s.replace(bad, " ")
-    return " ".join("".join(ch for ch in s if ch.isalnum() or ch.isspace()).split())
-
-def _team_sim(a, b):
-    a, b = _norm_name(a), _norm_name(b)
-    if not a or not b:
-        return 0.0
-    return SequenceMatcher(None, a, b).ratio()
 
 def _parse_fs_feed_text(text):
     recs = []
