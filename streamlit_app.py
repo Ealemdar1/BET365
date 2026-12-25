@@ -449,7 +449,7 @@ def _collect_upcoming_from_text(text, now, end, league_default=""):
                 })
     return out
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def fetch_flashscore_upcoming(days_ahead=2, scope="target"):
     out = []
     now = time.time()
@@ -458,12 +458,14 @@ def fetch_flashscore_upcoming(days_ahead=2, scope="target"):
     if scope == "global":
         # Global mod: lig farketmeksizin tüm Flashscore futbol maçları (global gün feed'i)
         for day in range(0, days_ahead + 1):
-            try:
-                r = sess.get(FS_FEED + f"f_1_{day}_3_en_1", headers=FS_HDR, timeout=20)
-                if r.status_code == 200:
-                    out.extend(_collect_upcoming_from_text(r.text, now, end))
-            except Exception:
-                continue
+            for _ in range(2):
+                try:
+                    r = sess.get(FS_FEED + f"f_1_{day}_3_en_1", headers=FS_HDR, timeout=20)
+                    if r.status_code == 200 and len(r.text) > 1000:
+                        out.extend(_collect_upcoming_from_text(r.text, now, end))
+                        break
+                except Exception:
+                    time.sleep(0.5)
     else:
         # 22 Hedef Lig modu: yalnızca Excel'deki 22 ligin fixtures sayfaları
         for code, path in SHEET_TO_FS_PATH.items():
@@ -491,13 +493,18 @@ _FS_BOOK_PRIORITY = [16, 15, 60, 21, 14, 26, 76, 429, 841, 895]
 
 def _fs_hda_odds(event_id, ja, jb, book_ids):
     """book_ids=None ise ilk mevcut bahisçiyi döndürür: (h, d, a, bookmakerId)."""
-    try:
-        r = requests.get(FS_ODDS, headers={"User-Agent": "Mozilla/5.0"}, params={
-            "_hash": "oce", "eventId": event_id, "projectId": 2,
-            "geoIpCode": "GB", "geoIpSubdivisionCode": "GB34"}, timeout=20)
-        js = r.json()
-        blocks = js["data"]["findOddsByEventId"]["odds"]
-    except Exception:
+    blocks = None
+    for _ in range(2):
+        try:
+            r = requests.get(FS_ODDS, headers={"User-Agent": "Mozilla/5.0"}, params={
+                "_hash": "oce", "eventId": event_id, "projectId": 2,
+                "geoIpCode": "GB", "geoIpSubdivisionCode": "GB34"}, timeout=20)
+            js = r.json()
+            blocks = js["data"]["findOddsByEventId"]["odds"]
+            break
+        except Exception:
+            time.sleep(0.4)
+    if not blocks:
         return None
     cand_blocks = [b for b in blocks
                    if b.get("bettingType") == "HOME_DRAW_AWAY"
@@ -525,7 +532,7 @@ def _fs_hda_odds(event_id, ja, jb, book_ids):
             return (h, d, a, b.get("bookmakerId"))
     return None
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def fetch_flashscore_bulten(days_ahead, bahisci, scope="target"):
     book_ids = None if bahisci == "Tümü" else set(FS_BOOKMAKERS.get(bahisci, FS_BOOKMAKERS["Bet365"]))
     matches = fetch_flashscore_upcoming(days_ahead, scope)
@@ -741,6 +748,9 @@ tolerans_fs = st.slider("Oran toleransı (tam eşleşme için 0 bırak)", 0.0, 0
 near_tol_fs = st.slider("Tam eşleşme yoksa yakın eşleşme toleransı", 0.0, 0.25, 0.12, 0.01, key="fs_near_tol")
 
 if st.button("🚀 Flashscore Bültenini Tara ve Eşleşenleri Bul", type="primary"):
+    # Her tarama butonunda canlı Flashscore verisini yenile (eski 6 maçlık önbelleği engelle)
+    fetch_flashscore_upcoming.clear()
+    fetch_flashscore_bulten.clear()
     with st.spinner(f"{secilen_bahisci_fs} için Flashscore bülteni çekiliyor..."):
         bulten_df = fetch_flashscore_bulten(days_ahead, secilen_bahisci_fs, scope)
     if bulten_df.empty:
