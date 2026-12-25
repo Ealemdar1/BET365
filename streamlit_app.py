@@ -455,20 +455,30 @@ def fetch_flashscore_upcoming(days_ahead=2, scope="target"):
     now = time.time()
     end = now + days_ahead * 86400
     sess = requests.Session()
-    # Yalnızca Excel'deki 22 hedef ligin fixtures sayfaları (global gün feed'i yok)
-    for code, path in SHEET_TO_FS_PATH.items():
-        try:
-            rr = sess.get(f"https://www.flashscore.com/football/{path}/fixtures/",
-                          headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
-            if rr.status_code != 200:
+    if scope == "global":
+        # Global mod: lig farketmeksizin tüm Flashscore futbol maçları (global gün feed'i)
+        for day in range(0, days_ahead + 1):
+            try:
+                r = sess.get(FS_FEED + f"f_1_{day}_3_en_1", headers=FS_HDR, timeout=20)
+                if r.status_code == 200:
+                    out.extend(_collect_upcoming_from_text(r.text, now, end))
+            except Exception:
                 continue
-            blocks = re.findall(r'data:\s*`(.*?)`', rr.text, re.S)
-            for block in blocks:
-                if ("AA" + _FS_KV) not in block:
+    else:
+        # 22 Hedef Lig modu: yalnızca Excel'deki 22 ligin fixtures sayfaları
+        for code, path in SHEET_TO_FS_PATH.items():
+            try:
+                rr = sess.get(f"https://www.flashscore.com/football/{path}/fixtures/",
+                              headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+                if rr.status_code != 200:
                     continue
-                out.extend(_collect_upcoming_from_text(block, now, end, EXCEL_TO_FS_LEAGUE.get(code, "")))
-        except Exception:
-            continue
+                blocks = re.findall(r'data:\s*`(.*?)`', rr.text, re.S)
+                for block in blocks:
+                    if ("AA" + _FS_KV) not in block:
+                        continue
+                    out.extend(_collect_upcoming_from_text(block, now, end, EXCEL_TO_FS_LEAGUE.get(code, "")))
+            except Exception:
+                continue
     seen = set(); uniq = []
     for m in out:
         if not m.get("id") or m["id"] in seen:
@@ -638,8 +648,8 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
         if cand.empty:
             continue
         lig = m.get("Lig") or ""
-        if lig not in EXCEL_TO_FS_LEAGUE.values():
-            continue  # hedef ligler dışındaki maçlar analiz edilmez
+        if scope != "global" and lig not in EXCEL_TO_FS_LEAGUE.values():
+            continue  # 22 lig modunda hedef lig dışındaki maçlar analiz edilmez
         lig_cand = cand[cand["Lig"] == lig]
         lg_total = len(lig_cand)
         lg_counts = lig_cand["Sonuc"].value_counts().to_dict()
@@ -725,7 +735,7 @@ scope = "global" if "Global" in kapsam else "target"
 if secilen_bahisci_fs == "Tümü":
     st.caption("Tümü modu: Flashscore'da o maç için oranı bulunan ilk bahisçi kullanılır (Bet365 yoksa diğerleri); arşivde **tüm bahisçilerin** kapanış oranları taranır. Hangi bahisçi olduğu tabloda yazılır.")
 if scope == "global":
-    st.caption("Global mod: oran eşleşmesi tüm liglerin arşivi üzerinden yapılır; bülten yalnızca Excel'deki 22 hedef ligden çekilir, liste dışı lig/kupa maçları gösterilmez.")
+    st.caption("Global mod: Flashscore'daki tüm lig/kupa maçları taranır, lig adı Flashscore'dan doğru yazılır; arşivde karşılığı olmayan liglerde 'Lig İçi Başarı' `-` gösterilir (lig tahmini yok).")
 
 tolerans_fs = st.slider("Oran toleransı (tam eşleşme için 0 bırak)", 0.0, 0.10, 0.0, 0.01, key="fs_tol")
 near_tol_fs = st.slider("Tam eşleşme yoksa yakın eşleşme toleransı", 0.0, 0.25, 0.12, 0.01, key="fs_near_tol")
