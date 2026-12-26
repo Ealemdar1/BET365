@@ -660,18 +660,9 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
         lig_cand = cand[cand["Lig"] == lig]
         lg_total = len(lig_cand)
         lg_counts = lig_cand["Sonuc"].value_counts().to_dict()
+        # Lig içi istatistik daima aynı eşleşme kümesinin (cand) alt kümesi olur:
+        # genel 1/1 iken lig içi 3/3 çıkması imkânsızdır.
         lg_rows = lig_cand
-        lg_suffix = ""
-        if lg_total == 0 and league_near_tol > 0:
-            lig_pool = arch[arch["Lig"] == lig]
-            lig_near = lig_pool[(lig_pool[colH].between(oh - league_near_tol, oh + league_near_tol)) &
-                                (lig_pool[colD].between(od - league_near_tol, od + league_near_tol)) &
-                                (lig_pool[colA].between(oa - league_near_tol, oa + league_near_tol))]
-            if not lig_near.empty:
-                lg_total = len(lig_near)
-                lg_counts = lig_near["Sonuc"].value_counts().to_dict()
-                lg_rows = lig_near
-                lg_suffix = " (yakın)"
         if not lg_rows.empty and "Skor" in lg_rows.columns:
             skor_counts = lg_rows["Skor"].value_counts()
             top_skor = skor_counts.index[0]
@@ -691,7 +682,7 @@ def _find_for_one(bulten_df, archive_df, bahisci, tol=0.0, kind="Tam", league_ne
             "Fark": max_diff,
             "Genel Başarı (Tüm Ligler)": _fmt_stats(g_counts, len(cand)),
             "Genel Dağılım": _dist_stats(g_counts),
-            "Lig İçi Başarı": (_fmt_stats(lg_counts, lg_total) + lg_suffix) if lg_total > 0 else "-",
+            "Lig İçi Başarı": _fmt_stats(lg_counts, lg_total),
             "Lig İçi Dağılım": _dist_stats(lg_counts),
             "Lig İçi En Sık Skor": top_skor_str,
             "Eşleşme Sayısı (Global)": len(cand),
